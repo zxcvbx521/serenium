@@ -41,6 +41,8 @@ class MyHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
             self.handle_register()
         elif self.path == '/api/login':
             self.handle_login()
+        elif self.path == '/api/update_user_id':
+            self.handle_update_user_id()
         else:
             self.send_error(404)
     
@@ -161,6 +163,62 @@ class MyHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
                 })
             else:
                 self.send_json_response({'success': False, 'error': 'Invalid username or password'}, 401)
+            
+            conn.close()
+                
+        except json.JSONDecodeError:
+            self.send_json_response({'success': False, 'error': 'Invalid JSON'}, 400)
+    
+    def handle_update_user_id(self):
+        content_length = int(self.headers['Content-Length'])
+        post_data = self.rfile.read(content_length)
+        
+        try:
+            data = json.loads(post_data.decode('utf-8'))
+            username = data.get('username', '').strip()
+            new_id = data.get('new_id')
+            
+            if not username or new_id is None:
+                self.send_json_response({'success': False, 'error': 'Username and new_id required'}, 400)
+                return
+            
+            conn = sqlite3.connect(DB_FILE)
+            c = conn.cursor()
+            
+            # Проверяем существует ли пользователь
+            c.execute('SELECT id FROM users WHERE username = ?', (username,))
+            user = c.fetchone()
+            
+            if not user:
+                self.send_json_response({'success': False, 'error': 'User not found'}, 404)
+                conn.close()
+                return
+            
+            old_id = user[0]
+            
+            # Обновляем ID пользователя
+            try:
+                # Временно создаем нового пользователя с новым ID
+                c.execute('SELECT username, email, password_hash, created_at FROM users WHERE id = ?', (old_id,))
+                user_data = c.fetchone()
+                
+                # Удаляем старого
+                c.execute('DELETE FROM users WHERE id = ?', (old_id,))
+                
+                # Вставляем с новым ID
+                c.execute('INSERT INTO users (id, username, email, password_hash, created_at) VALUES (?, ?, ?, ?, ?)',
+                         (new_id, user_data[0], user_data[1], user_data[2], user_data[3]))
+                
+                # Обновляем сессии
+                c.execute('UPDATE sessions SET user_id = ? WHERE user_id = ?', (new_id, old_id))
+                
+                conn.commit()
+                self.send_json_response({
+                    'success': True,
+                    'message': f'User ID updated from {old_id} to {new_id}'
+                })
+            except sqlite3.IntegrityError as e:
+                self.send_json_response({'success': False, 'error': f'ID {new_id} already exists'}, 400)
             
             conn.close()
                 
