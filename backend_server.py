@@ -232,18 +232,6 @@ class MyHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(json.dumps(data).encode())
     
-    def do_GET(self):
-        if self.path == '/api/user':
-            self.handle_get_user()
-        else:
-            # Обработка путей без .html
-            if '.' not in os.path.basename(self.path) and self.path != '/':
-                html_path = self.path + '.html'
-                if os.path.exists('.' + html_path):
-                    self.path = html_path
-            
-            return http.server.SimpleHTTPRequestHandler.do_GET(self)
-    
     def do_OPTIONS(self):
         self.send_response(200)
         self.send_header('Access-Control-Allow-Origin', '*')
